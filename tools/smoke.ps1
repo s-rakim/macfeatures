@@ -101,7 +101,6 @@ $w = [Desk]::WorkArea()
 Check 'screen space returns after a crash' $back "work area $($w.Top) to $($w.Bottom)"
 
 # Booting: start-up screen first, then the wallpaper with no window open.
-$env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--remote-debugging-port=9333'
 $app = Start-Process $exe '--login' -PassThru
 $curtain = Wait-Until 10 { [Desk]::Visible($app.Id) -match 'OrchardCurtain' }
 Shot '4-start-up-screen'
@@ -113,8 +112,19 @@ $windows = [Desk]::Visible($app.Id)
 $windows | ForEach-Object { Write-Host "      window: $_" }
 Check 'boots to the wallpaper, not Settings' ((Ours $app.Id).Count -eq 3) "$((Ours $app.Id).Count) windows"
 Check 'menu bar and dock sit at the screen edges after booting' (Settled $app.Id)
+Stop-Process -Id $app.Id -Force
+Start-Sleep 3
 
-# Drive the running app through its own pages.
+$p = Start-Process "$env:LOCALAPPDATA\Orchard\uninstall.exe" '/S' -PassThru -Wait
+Check 'uninstalls' (Wait-Until 20 { -not (Test-Path $exe) })
+Shot '6-after'
+
+# A debug build lets the test reach inside its pages. The real one doesn't.
+Start-Sleep 3
+$env:ORCHARD_INSPECT_PORT = '9333'
+$app = Start-Process target\debug\orchard.exe '--login' -PassThru -NoNewWindow
+Check 'debug build opens' (Wait-Until 45 { (Ours $app.Id).Count -ge 3 })
+Start-Sleep 5
 foreach ($step in 'weather', 'spotlight', 'control', 'launchpad', 'apps') {
   node tools/smoke.mjs $step
   Check "in the app: $step" ($LASTEXITCODE -eq 0)
@@ -122,9 +132,5 @@ foreach ($step in 'weather', 'spotlight', 'control', 'launchpad', 'apps') {
   Shot "7-$step"
 }
 Stop-Process -Id $app.Id -Force
-Start-Sleep 3
 
-$p = Start-Process "$env:LOCALAPPDATA\Orchard\uninstall.exe" '/S' -PassThru -Wait
-Check 'uninstalls' (Wait-Until 20 { -not (Test-Path $exe) })
-Shot '6-after'
 if ($script:failed) { Write-Host "$($script:failed) checks failed"; exit 1 }

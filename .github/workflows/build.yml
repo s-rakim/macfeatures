@@ -58,7 +58,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: actions/cache@v6
+      - uses: actions/cache/restore@v6
         with:
           path: |
             ~/.cargo/registry
@@ -84,6 +84,19 @@ jobs:
             $extra = '--config', 'version.json'
           }
           npx --yes "@tauri-apps/cli@2.13.1" build --bundles nsis @extra
+
+      - name: Build a copy the test can look inside
+        run: cargo build -p orchard
+
+      # Saved before the checks, so a failed one doesn't cost the next run a full rebuild.
+      - uses: actions/cache/save@v6
+        if: github.event_name == 'push'
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: windows-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
 
       - name: Install it, open it, and look
         shell: pwsh

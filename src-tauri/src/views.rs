@@ -52,10 +52,19 @@ fn handle(label: &str) -> Option<isize> {
     window(label)?.hwnd().ok().map(|h| h.0 as isize)
 }
 
+/// Lets the smoke test look inside the pages. Not compiled into real builds.
+fn inspectable<'a>(b: WebviewWindowBuilder<'a, tauri::Wry, tauri::AppHandle>) -> WebviewWindowBuilder<'a, tauri::Wry, tauri::AppHandle> {
+    #[cfg(debug_assertions)]
+    if let Ok(port) = std::env::var("ORCHARD_INSPECT_PORT") {
+        return b.additional_browser_args(&format!("--remote-debugging-port={port}"));
+    }
+    b
+}
+
 pub fn create() -> tauri::Result<()> {
     for label in ["menubar", "dock", "island", "popover", "spotlight", "launchpad"] {
         let bar = BARS.contains(&label);
-        WebviewWindowBuilder::new(app(), label, WebviewUrl::App(format!("{label}.html").into()))
+        inspectable(WebviewWindowBuilder::new(app(), label, WebviewUrl::App(format!("{label}.html").into())))
             .title("Orchard")
             .decorations(false)
             .transparent(true)
@@ -280,7 +289,7 @@ pub fn open_settings(pane: &str) {
         let (free_w, free_h) = (s.w as f64 / s.scale, s.h as f64 / s.scale - MENUBAR - below);
         let (w, h) = (860f64.min(free_w - 40.0), 640f64.min(free_h - 32.0));
         let url = WebviewUrl::App(format!("settings.html#{pane}").into());
-        let built = WebviewWindowBuilder::new(app(), "settings", url)
+        let built = inspectable(WebviewWindowBuilder::new(app(), "settings", url))
             .title("System Settings")
             .decorations(false)
             .transparent(true)
