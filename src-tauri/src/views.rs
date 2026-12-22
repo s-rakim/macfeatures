@@ -4,11 +4,14 @@ use crate::win::{hwnd, input, raw, taskbar, tracker};
 use crate::{app, emit_to, shared};
 use serde_json::{json, Value};
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use tauri::{Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use windows::Win32::Foundation::RECT;
-use windows::Win32::UI::WindowsAndMessaging::{GetWindowRect, SetWindowPos, ShowWindow, SWP_NOACTIVATE, SWP_NOZORDER, SW_HIDE, SW_SHOWNOACTIVATE};
+use windows::Win32::UI::WindowsAndMessaging::{
+    GetWindowLongPtrW, IsWindowVisible, SetWindowLongPtrW, GWL_EXSTYLE, WS_EX_LAYERED, WS_EX_TRANSPARENT,
+    GetWindowRect, SetWindowPos, ShowWindow, SWP_NOACTIVATE, SWP_NOZORDER, SW_HIDE, SW_SHOWNOACTIVATE};
 
 pub const MENUBAR: f64 = 32.0;
 const ISLAND: (f64, f64) = (620.0, 260.0);
@@ -36,6 +39,7 @@ struct Place {
     hits: Vec<[f64; 4]>,
 }
 
+static BARS_ON: AtomicBool = AtomicBool::new(false);
 static SCREEN: Mutex<Option<Screen>> = Mutex::new(None);
 static PLACES: Mutex<Option<HashMap<String, Place>>> = Mutex::new(None);
 static CLOSED: Mutex<Option<(String, Instant)>> = Mutex::new(None);
@@ -123,6 +127,13 @@ fn place(label: &str, x: i32, y: i32, w: i32, h: i32) {
 /// Windows nudges every window when the usable screen area changes, ours too,
 /// even though we're the reason it changed. This puts them back.
 pub fn hold_places() {
+    if BARS_ON.load(SeqCst) {
+        for label in ["menubar", "dock"] {
+            if handle(label).is_some_and(|h| !unsafe { IsWindowVisible(hwnd(h)) }.as_bool()) {
+                set_bars_visible(true);
+            }
+        }
+    }
     let places: Vec<(String, RECT)> = {
         let all = PLACES.lock().unwrap();
         let Some(all) = all.as_ref() else { return };
@@ -150,6 +161,7 @@ pub fn follow_screen() {
 }
 
 pub fn set_bars_visible(on: bool) {
+    BARS_ON.store(on, SeqCst);
     let island = shared().settings.lock().unwrap().island.enabled;
     for label in BARS {
         let show = on && (label != "island" || island);
@@ -172,8 +184,17 @@ pub fn hits(label: &str, x: i32, y: i32) -> bool {
 }
 
 pub fn click_through(label: &str, on: bool) {
-    if let Some(w) = window(label) {
-        let _ = w.set_ignore_cursor_events(on);
+    // Done by hand: Tauri's own switch re-applies its idea of whether the window
+    // is showing, and it doesn't know about bars shown without taking focus.
+    if let Some(h) = handle(label).map(hwnd) {
+        unsafe {
+            let old = GetWindowLongPtrW(h, GWL_EXSTYLE);
+            let through = WS_EX_TRANSPARENT.0 as isize;
+            let new = (old | WS_EX_LAYERED.0 as isize) & !through | if on { through } else { 0 };
+            if new != old {
+                SetWindowLongPtrW(h, GWL_EXSTYLE, new);
+            }
+        }
     }
     if on {
         // The page never sees the pointer leave once clicks pass through it.

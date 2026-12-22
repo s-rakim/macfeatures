@@ -36,6 +36,11 @@ function expect(what, ok, detail = "") {
 const invoke = (name, args = {}) => `await window.__TAURI__.core.invoke(${JSON.stringify(name)}, ${JSON.stringify(args)})`;
 
 const steps = {
+  /** Prints where the Launchpad icon is, for a real mouse to click. */
+  async where() {
+    const { run } = await page("dock");
+    console.log(await run(`(() => { const b = document.querySelector('[aria-label="Launchpad"]').getBoundingClientRect(); return [screenX + b.x + b.width / 2, screen.height - innerHeight + b.y + b.height / 2].map((v) => Math.round(v * devicePixelRatio)).join(" ") })()`));
+  },
   async launch() {
     const { run } = await page("dock");
     await run(invoke("launch", { id: detail }));

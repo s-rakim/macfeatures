@@ -30,6 +30,9 @@ public static class Desk {
   [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
   public static string FrontTitle() { var s = new StringBuilder(300); GetWindowText(GetForegroundWindow(), s, 300); return s.ToString(); }
+  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint x, uint y, uint d, UIntPtr e);
+  public static void Click() { mouse_event(2, 0, 0, 0, UIntPtr.Zero); System.Threading.Thread.Sleep(60); mouse_event(4, 0, 0, 0, UIntPtr.Zero); }
   public static bool TaskbarShows(uint notPid) {
     bool shows = false;
     EnumWindows((h, l) => { if (Class(h) == "Shell_TrayWnd" && Pid(h) != notPid && IsWindowVisible(h)) shows = true; return true; }, IntPtr.Zero);
@@ -117,6 +120,19 @@ $windows = [Desk]::Visible($app.Id)
 $windows | ForEach-Object { Write-Host "      window: $_" }
 Check 'boots to the wallpaper, not Settings' ((Ours $app.Id).Count -eq 3) "$((Ours $app.Id).Count) windows"
 Check 'menu bar and dock sit at the screen edges after booting' (Settled $app.Id)
+
+# A real mouse over the dock and the island. Neither may vanish.
+$b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+foreach ($spot in @('dock', ($b.Height - 40)), @('island', 12)) {
+  foreach ($nudge in 0..5) { [void][Desk]::SetCursorPos([int]($b.Width / 2) + $nudge * 6, $spot[1]); Start-Sleep -Milliseconds 120 }
+  # Look before the self-repair could cover for it, and again once settled.
+  $quick = (Ours $app.Id).Count
+  Start-Sleep 1
+  Shot "5-hover-$($spot[0])"
+  Check "the $($spot[0]) stays when the mouse is on it" ($quick -eq 3 -and (Ours $app.Id).Count -eq 3) "$quick then $((Ours $app.Id).Count) windows"
+}
+[void][Desk]::SetCursorPos(300, 300)
+Start-Sleep 1
 Stop-Process -Id $app.Id -Force
 Start-Sleep 3
 
@@ -130,6 +146,17 @@ $env:ORCHARD_INSPECT_PORT = '9333'
 $app = Start-Process target\debug\orchard.exe '--login' -PassThru -NoNewWindow
 Check 'debug build opens' (Wait-Until 45 { (Ours $app.Id).Count -ge 3 })
 Start-Sleep 5
+$at = (node tools/smoke.mjs where) -split ' '
+[void][Desk]::SetCursorPos([int]$at[0], [int]$at[1])
+Start-Sleep 1
+[Desk]::Click()
+Start-Sleep 2
+Shot '6-clicked-launchpad'
+Check 'a real click on the dock works' ((Ours $app.Id).Count -eq 4) "$((Ours $app.Id).Count) windows, clicked $at"
+[System.Windows.Forms.SendKeys]::SendWait('{ESC}')
+[void][Desk]::SetCursorPos(300, 300)
+Start-Sleep 1
+
 # Terminals opened from Orchard have to behave like any other. This variable is
 # set after Orchard started, the way an installer adds a new command to PATH.
 [Environment]::SetEnvironmentVariable('ORCHARD_FRESH', 'yes', 'User')
