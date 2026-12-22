@@ -43,7 +43,12 @@ pub fn make_way() -> bool {
     let path = log_file().unwrap_or_default();
     let log = std::fs::read_to_string(&path).unwrap_or_default();
     let quiet = path.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).unwrap_or_default();
-    let stuck = (!finished(&log) && quiet > Duration::from_secs(20)) || unsafe { IsHungAppWindow(other) }.as_bool();
+    let quitting = log.lines().last() == Some("quitting");
+    if quitting && quiet < Duration::from_secs(3) {
+        // It's on its way out. Give it a moment to put things back.
+        std::thread::sleep(Duration::from_secs(3));
+    }
+    let stuck = quitting || (!finished(&log) && quiet > Duration::from_secs(20)) || unsafe { IsHungAppWindow(other) }.as_bool();
     if !stuck {
         return false;
     }
@@ -85,6 +90,16 @@ pub fn step(name: &str) {
 pub fn done() {
     UP.store(true, SeqCst);
     write("up", false);
+}
+
+/// Quitting has a deadline. A copy that lingers would block the next one.
+pub fn quitting() {
+    write("quitting", false);
+    std::thread::spawn(|| {
+        std::thread::sleep(Duration::from_secs(5));
+        write("took too long to quit", false);
+        std::process::exit(0);
+    });
 }
 
 fn tell(what: &str) {

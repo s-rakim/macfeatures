@@ -226,6 +226,17 @@ foreach ($step in 'weather', 'spotlight', 'control', 'launchpad', 'apps') {
   Start-Sleep 2
   Shot "7-$step"
 }
+
+# Quit properly, then open it again, twice.
+foreach ($round in 1..2) {
+  node tools/smoke.mjs quit
+  Check "quits completely ($round)" (Wait-Until 10 { $app.HasExited })
+  if ($hadTaskbar) { Check "taskbar returns after quitting ($round)" (Wait-Until 10 { [Desk]::TaskbarShows(0) }) }
+  Get-Content "$env:APPDATA\app.orchard.desktop\start.log" | ForEach-Object { Write-Host "      log: $_" }
+  $app = Start-Process target\debug\orchard.exe -PassThru -NoNewWindow
+  Check "opens again after quitting ($round)" ((Wait-Until 45 { (Ours $app.Id).Count -ge 3 }) -and -not $app.HasExited) "exited: $($app.HasExited)"
+  Start-Sleep 4
+}
 Stop-Process -Id $app.Id -Force
 
 if ($script:failed) { Write-Host "$($script:failed) checks failed"; exit 1 }

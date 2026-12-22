@@ -194,6 +194,7 @@ fn housekeeping() {
 }
 
 fn tidy_up() {
+    startup::quitting();
     tray::stop();
     taskbar::set_desktop_icons(true);
     taskbar::release_all();

@@ -36,6 +36,11 @@ function expect(what, ok, detail = "") {
 const invoke = (name, args = {}) => `await window.__TAURI__.core.invoke(${JSON.stringify(name)}, ${JSON.stringify(args)})`;
 
 const steps = {
+  async quit() {
+    const { run } = await page("dock");
+    run(invoke("quit")).catch(() => {});
+    await wait(500);
+  },
   async away() {
     const { run } = await page("dock");
     console.log(await run(`document.querySelector(".stage").classList.contains("away")`));
