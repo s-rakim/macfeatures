@@ -51,6 +51,24 @@ pub fn analyse(rgba: &[u8], w: usize, h: usize) -> Option<Analysis> {
     Some(Analysis { bounds: (l, t, r, b), full, color: Rgb(ch(0), ch(1), ch(2)), luma: luma / weight })
 }
 
+/// Windows puts icons that only come in small sizes in the middle of a big empty
+/// frame. That's worth spotting, so the real icon can be asked for instead.
+pub fn is_framed(rgba: &[u8], w: usize, h: usize) -> bool {
+    if w < 96 || h != w {
+        return false;
+    }
+    let edge = w / 10;
+    let solid = |x: usize, y: usize| rgba[(y * w + x) * 4 + 3] >= SOLID;
+    let near_edge = (0..w * h).any(|i| {
+        let (x, y) = (i % w, i / w);
+        (x < edge || y < edge || x >= w - edge || y >= h - edge) && solid(x, y)
+    });
+    let inner = || (edge..h - edge).flat_map(|y| (edge..w - edge).map(move |x| (x, y))).filter(|(x, y)| solid(*x, *y));
+    let (Some(l), Some(r)) = (inner().map(|p| p.0).min(), inner().map(|p| p.0).max()) else { return false };
+    let (Some(t), Some(b)) = (inner().map(|p| p.1).min(), inner().map(|p| p.1).max()) else { return false };
+    near_edge && (r - l) * 2 < w && (b - t) * 2 < h
+}
+
 /// Crops to the visible art and centers it on the smallest square that fits.
 pub fn trim(rgba: &[u8], w: usize, a: &Analysis) -> (Vec<u8>, usize) {
     let (l, t, r, b) = a.bounds;
@@ -118,6 +136,18 @@ mod tests {
         let (out, side) = trim(&art, 16, &a);
         assert_eq!(side, 8);
         assert_eq!((out[3], out[2 * 4 + 3], out[5 * 4 + 3], out[6 * 4 + 3]), (0, 255, 255, 0));
+    }
+
+    #[test]
+    fn spots_a_small_icon_lost_in_a_frame() {
+        let line = |x: usize, y: usize| x == 4 || y == 4 || x == 251 || y == 251;
+        let small = |x: usize, y: usize| (104..152).contains(&x) && (104..152).contains(&y);
+        let art = |f: &dyn Fn(usize, usize) -> bool| paint(256, |x, y| [40, 40, 40, if f(x, y) { 255 } else { 0 }]);
+        assert!(is_framed(&art(&|x, y| line(x, y) || small(x, y)), 256, 256));
+        assert!(!is_framed(&art(&small), 256, 256), "small but unframed just gets trimmed");
+        assert!(!is_framed(&art(&|_, _| true), 256, 256));
+        let ring = |x: usize, y: usize| (100..127).contains(&((x as f32 - 127.5).hypot(y as f32 - 127.5) as usize));
+        assert!(!is_framed(&art(&ring), 256, 256), "a ring is a design, not a frame");
     }
 
     #[test]

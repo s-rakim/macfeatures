@@ -145,7 +145,8 @@ pub fn reveal(path: &str) -> Result<(), String> {
 
 fn cache_path(dir: &Path, id: &str) -> PathBuf {
     let mut h = std::collections::hash_map::DefaultHasher::new();
-    (id, 1u8).hash(&mut h);
+    // Raise the number whenever icons are read differently, to drop old copies.
+    (id, 2u8).hash(&mut h);
     dir.join("icons").join(format!("{:016x}.json", h.finish()))
 }
 
@@ -171,15 +172,20 @@ pub fn file_icon(path: &str) -> Option<Icon> {
 fn read_icon(path: &str) -> Option<Icon> {
     // Anything tinier than this is a placeholder, not artwork.
     let good = |img: &(Vec<u8>, usize, usize)| img.1 >= 16 && img.2 >= 16;
-    let (rgba, w, h) = unsafe { shell_image(path).ok().filter(good).or_else(|| program_icon(path).filter(good)) }?;
+    let (rgba, w, h) = unsafe {
+        let big = shell_image(path, 256).ok().filter(good);
+        // Older programs only have a small icon. Take that, not a frame around it.
+        let big = big.and_then(|b| if icon::is_framed(&b.0, b.1, b.2) { shell_image(path, 48).ok().filter(good) } else { Some(b) });
+        big.or_else(|| program_icon(path).filter(good))
+    }?;
     let a = icon::analyse(&rgba, w, h)?;
     let (px, side) = icon::trim(&rgba, w, &a);
     Some(Icon { src: png_url(px, side as u32, side as u32)?, full: a.full, color: a.color.hex(), luma: a.luma })
 }
 
-unsafe fn shell_image(path: &str) -> windows::core::Result<(Vec<u8>, usize, usize)> {
+unsafe fn shell_image(path: &str, side: i32) -> windows::core::Result<(Vec<u8>, usize, usize)> {
     let factory: IShellItemImageFactory = SHCreateItemFromParsingName(&HSTRING::from(path), None)?;
-    let bitmap = factory.GetImage(SIZE { cx: 256, cy: 256 }, SIIGBF_ICONONLY | SIIGBF_BIGGERSIZEOK)?;
+    let bitmap = factory.GetImage(SIZE { cx: side, cy: side }, SIIGBF_ICONONLY | SIIGBF_BIGGERSIZEOK)?;
     let image = pixels(bitmap, true);
     let _ = DeleteObject(bitmap.into());
     image.ok_or_else(windows::core::Error::from_thread)

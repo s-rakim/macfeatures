@@ -119,7 +119,9 @@ unsafe fn sample(b: &RECT, scale: f32) -> Option<Rgb> {
 pub fn sync(resample: bool) {
     let on = shared().settings.lock().unwrap().traffic_lights;
     let target = tracker::front();
-    let ours = unsafe { GetForegroundWindow() } == target;
+    // One of our menus being open doesn't take the app's buttons away.
+    let active = unsafe { GetForegroundWindow() };
+    let ours = active == target || tracker::pid(active) == std::process::id();
     OVERLAY.with_borrow_mut(|o| unsafe {
         let window = hwnd(o.window);
         let scale = (GetDpiForWindow(target).max(96)) as f32 / 96.0;

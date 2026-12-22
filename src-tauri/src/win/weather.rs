@@ -25,7 +25,18 @@ pub fn now() -> Vec<Report> {
     NOW.lock().unwrap().clone()
 }
 
-fn fetch(url: &str) -> windows::core::Result<String> {
+/// Windows' own web client turns down certificates it can't look up, the forecast
+/// server's among them. So go with our own list of authorities first, and let
+/// Windows try after that, since it knows about office proxies and we don't.
+fn fetch(url: &str) -> Result<String, String> {
+    let ours = || -> Result<String, ureq::Error> {
+        let request = ureq::get(url).config().timeout_global(Some(Duration::from_secs(12))).build();
+        request.call()?.body_mut().read_to_string()
+    };
+    ours().or_else(|first| fetch_with_windows(url).map_err(|then| format!("{first}, then {then}")))
+}
+
+fn fetch_with_windows(url: &str) -> windows::core::Result<String> {
     let page = HttpClient::new()?.GetStringAsync(&Uri::CreateUri(&HSTRING::from(url))?)?;
     Ok(page.join()?.to_string())
 }
