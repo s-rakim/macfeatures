@@ -48,7 +48,7 @@ npx @tauri-apps/cli@2 build
 
 The installer lands in `target/release/bundle/nsis`.
 
-GitHub does the same on every push. To publish a release, raise the version in `src-tauri/tauri.conf.json` if it's already out, then open **Actions > Build > Run workflow**.
+GitHub does the same on every push. Publish a release on the Releases page with a tag like `v1.2.0`, and the installer is built with that version and attached a few minutes later. To attach it to a release that's already out, use **Actions > Build > Run workflow**.
 
 Run the tests with `cargo test`. The ones that drive a real desktop open Notepad and only run when asked:
 

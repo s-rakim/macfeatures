@@ -8,7 +8,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use tauri::{Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use windows::Win32::Foundation::RECT;
-use windows::Win32::UI::WindowsAndMessaging::{ShowWindow, SW_HIDE, SW_SHOWNOACTIVATE};
+use windows::Win32::UI::WindowsAndMessaging::{GetWindowRect, SetWindowPos, ShowWindow, SWP_NOACTIVATE, SWP_NOZORDER, SW_HIDE, SW_SHOWNOACTIVATE};
 
 pub const MENUBAR: f64 = 32.0;
 const ISLAND: (f64, f64) = (620.0, 260.0);
@@ -31,6 +31,8 @@ pub struct Screen {
 struct Place {
     x: i32,
     y: i32,
+    w: i32,
+    h: i32,
     hits: Vec<[f64; 4]>,
 }
 
@@ -106,7 +108,27 @@ fn place(label: &str, x: i32, y: i32, w: i32, h: i32) {
     }
     let mut places = PLACES.lock().unwrap();
     let p = places.get_or_insert_default().entry(label.into()).or_default();
-    (p.x, p.y) = (x, y);
+    (p.x, p.y, p.w, p.h) = (x, y, w, h);
+}
+
+/// Windows nudges every window when the usable screen area changes, ours too,
+/// even though we're the reason it changed. This puts them back.
+pub fn hold_places() {
+    let places: Vec<(String, RECT)> = {
+        let all = PLACES.lock().unwrap();
+        let Some(all) = all.as_ref() else { return };
+        all.iter().map(|(l, p)| (l.clone(), RECT { left: p.x, top: p.y, right: p.x + p.w, bottom: p.y + p.h })).collect()
+    };
+    for (label, want) in places {
+        let Some(h) = handle(&label) else { continue };
+        let mut now = RECT::default();
+        unsafe {
+            if want.right > want.left && GetWindowRect(hwnd(h), &mut now).is_ok() && now != want {
+                let (w, h2) = (want.right - want.left, want.bottom - want.top);
+                let _ = SetWindowPos(hwnd(h), None, want.left, want.top, w, h2, SWP_NOZORDER | SWP_NOACTIVATE);
+            }
+        }
+    }
 }
 
 /// Lays everything out again if the resolution or scaling changed.
@@ -251,15 +273,21 @@ pub fn open_settings(pane: &str) {
     let pane = pane.to_string();
     // Building a window from a command would deadlock the event loop on Windows.
     std::thread::spawn(move || {
+        // Fit between the menu bar and the dock, however small the screen is.
+        let s = screen();
+        let dock = shared().settings.lock().unwrap().dock.clone();
+        let below = if dock.autohide { 0.0 } else { dock.size as f64 + 26.0 };
+        let (free_w, free_h) = (s.w as f64 / s.scale, s.h as f64 / s.scale - MENUBAR - below);
+        let (w, h) = (860f64.min(free_w - 40.0), 640f64.min(free_h - 32.0));
         let url = WebviewUrl::App(format!("settings.html#{pane}").into());
         let built = WebviewWindowBuilder::new(app(), "settings", url)
             .title("System Settings")
             .decorations(false)
             .transparent(true)
             .shadow(true)
-            .inner_size(860.0, 640.0)
-            .min_inner_size(720.0, 480.0)
-            .center()
+            .inner_size(w, h)
+            .min_inner_size(w.min(720.0), h.min(480.0))
+            .position(s.x as f64 / s.scale + (free_w - w) / 2.0, s.y as f64 / s.scale + MENUBAR + (free_h - h) / 2.0)
             .build();
         if let Ok(w) = built {
             let _ = w.set_focus();

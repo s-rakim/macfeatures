@@ -176,6 +176,8 @@ pub fn hour() -> u32 {
 
 #[derive(Serialize)]
 pub struct About {
+    /// Orchard's own version. The installer build can set it from the release tag.
+    pub version: String,
     pub name: String,
     pub chip: String,
     pub memory: u64,
@@ -191,6 +193,7 @@ pub fn about() -> About {
     let mut m = MEMORYSTATUSEX { dwLength: size_of::<MEMORYSTATUSEX>() as u32, ..Default::default() };
     let _ = unsafe { GlobalMemoryStatusEx(&mut m) };
     About {
+        version: crate::app().package_info().version.to_string(),
         name: std::env::var("COMPUTERNAME").unwrap_or_default(),
         chip: cpu.unwrap_or_default().trim().to_string(),
         memory: (m.ullTotalPhys as f64 / f64::powi(1024.0, 3)).round() as u64,

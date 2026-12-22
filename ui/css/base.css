@@ -367,3 +367,14 @@ p {
     transition-duration: 1ms !important;
   }
 }
+
+::-webkit-scrollbar {
+  width: 9px;
+  height: 9px;
+}
+::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
+  border-radius: 5px;
+  background: var(--ink-off);
+  background-clip: padding-box;
+}

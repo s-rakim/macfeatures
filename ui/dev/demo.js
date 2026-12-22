@@ -109,7 +109,7 @@ function makeHub() {
     radios: async () => ({ wifi: true, bluetooth: false }),
     keep_awake: async ({ on }) => { state.system.awake = on; say("system", state.system); },
     empty_trash: async () => { state.system.trash = 0; say("system", state.system); },
-    about: async () => ({ name: "DESKTOP-ORCHARD", chip: "Example Processor 8-Core", memory: 16, windows: "Windows 11 24H2" }),
+    about: async () => ({ version: "1.0.0", name: "DESKTOP-ORCHARD", chip: "Example Processor 8-Core", memory: 16, windows: "Windows 11 24H2" }),
     search: async ({ query }) => {
       const s = query.toLowerCase();
       let sum = null; try { if (/^[\d\s+*/().-]+$/.test(query) && /[+*/-]/.test(query)) sum = String(Function(`return (${query})`)()); } catch { /* not a sum */ }

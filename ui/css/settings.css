@@ -294,7 +294,6 @@ h2 {
 .list {
   height: calc(100vh - 118px);
   overflow-y: auto;
-  scrollbar-width: thin;
 }
 .list button {
   display: flex;

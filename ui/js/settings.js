@@ -217,9 +217,14 @@ const PANES = {
     icon: ["laptop", "#98989f", "#636369"],
     draw: () => {
       const facts = h("dl.facts");
-      call("about").then((a) => a && facts.replaceChildren(...[["Name", a.name], ["Processor", a.chip], ["Memory", `${a.memory}\u00a0GB`], ["System", a.windows]].flatMap(([k, v]) => [h("dt", null, k), h("dd", null, v)])));
+      const version = h("p.num", null, "\u00a0");
+      call("about").then((a) => {
+        if (!a) return;
+        version.textContent = `Version ${a.version}`;
+        facts.replaceChildren(...[["Name", a.name], ["Processor", a.chip], ["Memory", `${a.memory}\u00a0GB`], ["System", a.windows]].flatMap(([k, v]) => [h("dt", null, k), h("dd", null, v)]));
+      });
       return [
-        h("div.hello", null, h("img", { src: "icon.png", alt: "" }), h("h3", null, "Orchard"), h("p.num", null, "Version 1.0.0"), facts),
+        h("div.hello", null, h("img", { src: "icon.png", alt: "" }), h("h3", null, "Orchard"), version, facts),
         group(
           row("Quit Orchard", "Brings back the taskbar and your original colors", h("button.btn", { onclick: () => call("quit") }, "Quit"))),
       ];

@@ -48,6 +48,14 @@ $script:failed = 0
 function Check($what, $ok, $detail = '') {
   if ($ok) { Write-Host "PASS  $what" } else { Write-Host "::error::FAIL  $what $detail"; $script:failed++ }
 }
+function Ours($id) { @([Desk]::Visible($id) -match '^Tauri Window') }
+# Menu bar flush with the top of the screen, dock flush with the bottom.
+function Settled($id) {
+  $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+  $all = Ours $id
+  $dock = $all | ForEach-Object { if ($_ -match ' 0,(\d+) (\d+)x(\d+)$' -and [int]$matches[1] -gt 0) { [int]$matches[1] + [int]$matches[3] } }
+  ($all -match " 0,0 $($b.Width)x").Count -eq 1 -and $dock -contains $b.Height
+}
 function Wait-Until($seconds, $test) {
   $end = (Get-Date).AddSeconds($seconds)
   while ((Get-Date) -lt $end) { if (& $test) { return $true }; Start-Sleep -Milliseconds 300 }
@@ -67,13 +75,14 @@ Check 'program is in place' (Test-Path $exe)
 
 # First run: the bars, plus the Welcome page.
 $app = Start-Process $exe -PassThru
-$up = Wait-Until 45 { ([Desk]::Visible($app.Id) | Measure-Object).Count -ge 4 }
+$up = Wait-Until 45 { (Ours $app.Id).Count -ge 4 }
 Start-Sleep 5
 $windows = [Desk]::Visible($app.Id)
 $windows | ForEach-Object { Write-Host "      window: $_" }
 Shot '2-first-run'
 Check 'stays running' (-not $app.HasExited) "exit $($app.ExitCode)"
 Check 'menu bar, dock, island and Welcome are up' $up "$($windows.Count) windows"
+Check 'menu bar and dock sit at the screen edges' (Settled $app.Id)
 $now = [Desk]::WorkArea()
 Check 'maximized windows will clear the menu bar and dock' ($now.Top -ge 30 -and $now.Bottom -lt [System.Windows.Forms.Screen]::PrimaryScreen.Bounds.Bottom - 40) "work area $($now.Top) to $($now.Bottom)"
 if ($hadTaskbar) { Check 'Windows taskbar is hidden' (-not [Desk]::TaskbarShows($app.Id)) }
@@ -92,6 +101,7 @@ $w = [Desk]::WorkArea()
 Check 'screen space returns after a crash' $back "work area $($w.Top) to $($w.Bottom)"
 
 # Booting: start-up screen first, then the wallpaper with no window open.
+$env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--remote-debugging-port=9333'
 $app = Start-Process $exe '--login' -PassThru
 $curtain = Wait-Until 10 { [Desk]::Visible($app.Id) -match 'OrchardCurtain' }
 Shot '4-start-up-screen'
@@ -101,7 +111,16 @@ Start-Sleep 4
 Shot '5-home-screen'
 $windows = [Desk]::Visible($app.Id)
 $windows | ForEach-Object { Write-Host "      window: $_" }
-Check 'boots to the wallpaper, not Settings' ($windows.Count -eq 3) "$($windows.Count) windows"
+Check 'boots to the wallpaper, not Settings' ((Ours $app.Id).Count -eq 3) "$((Ours $app.Id).Count) windows"
+Check 'menu bar and dock sit at the screen edges after booting' (Settled $app.Id)
+
+# Drive the running app through its own pages.
+foreach ($step in 'weather', 'spotlight', 'control', 'launchpad', 'apps') {
+  node tools/smoke.mjs $step
+  Check "in the app: $step" ($LASTEXITCODE -eq 0)
+  Start-Sleep 2
+  Shot "7-$step"
+}
 Stop-Process -Id $app.Id -Force
 Start-Sleep 3
 

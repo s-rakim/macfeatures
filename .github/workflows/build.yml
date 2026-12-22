@@ -1,17 +1,21 @@
 name: Build
 
-# Every push is built and tested on Windows. To publish, open the Actions tab,
-# pick Build, and press "Run workflow".
+# Every push is built and tested on Windows.
+#
+# Publish a release on the Releases page and the installer is built with that
+# version number and attached to it. For a release that's already out, open the
+# Actions tab, pick Build, and press "Run workflow".
 on:
   push:
     branches: ["**"]
     paths-ignore: ["**.md", "docs/**"]
+  release:
+    types: [published]
   workflow_dispatch:
     inputs:
-      publish:
-        description: Publish the installer on the Releases page
-        type: boolean
-        default: true
+      tag:
+        description: Release to attach the installer to, like v1.1.0. Leave empty for the newest.
+        type: string
 
 permissions:
   contents: read
@@ -21,7 +25,34 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'push' }}
 
 jobs:
+  # Works out which release this is for. A plain push isn't for any.
+  target:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.pick.outputs.tag }}
+      version: ${{ steps.pick.outputs.version }}
+    steps:
+      - id: pick
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          EVENT: ${{ github.event_name }}
+          RELEASED: ${{ github.event.release.tag_name }}
+          ASKED: ${{ inputs.tag }}
+        run: |
+          case "$EVENT" in
+            release) tag="$RELEASED" ;;
+            workflow_dispatch) tag="${ASKED:-$(gh release view --json tagName --jq .tagName)}" ;;
+            *) exit 0 ;;
+          esac
+          gh release view "$tag" >/dev/null || { echo "::error::There is no release called $tag"; exit 1; }
+          version="${tag#v}"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::$tag should look like v1.2.3"; exit 1; }
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
   windows:
+    needs: target
     runs-on: windows-latest
     timeout-minutes: 50
     steps:
@@ -43,7 +74,16 @@ jobs:
         run: cargo test -p orchard -- --ignored --test-threads=1 --nocapture
 
       - name: Build the installer
-        run: npx --yes "@tauri-apps/cli@2.13.1" build --bundles nsis
+        shell: pwsh
+        env:
+          VERSION: ${{ needs.target.outputs.version }}
+        run: |
+          $extra = @()
+          if ($env:VERSION) {
+            Set-Content version.json (@{ version = $env:VERSION } | ConvertTo-Json)
+            $extra = '--config', 'version.json'
+          }
+          npx --yes "@tauri-apps/cli@2.13.1" build --bundles nsis @extra
 
       - name: Install it, open it, and look
         shell: pwsh
@@ -64,30 +104,22 @@ jobs:
           path: target/release/bundle/nsis/*-setup.exe
           if-no-files-found: error
 
-  release:
-    needs: windows
-    if: github.event_name == 'workflow_dispatch' && inputs.publish
+  attach:
+    needs: [target, windows]
+    if: needs.target.outputs.tag != ''
     runs-on: ubuntu-latest
     permissions:
       contents: write
-    env:
-      GH_TOKEN: ${{ github.token }}
     steps:
-      - uses: actions/checkout@v7
-
       - uses: actions/download-artifact@v8
         with:
           name: installer
 
-      - name: Publish
+      - name: Attach the installer to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.target.outputs.tag }}
         run: |
-          version=$(jq -r .version src-tauri/tauri.conf.json)
-          if gh release view "v$version" >/dev/null 2>&1; then
-            echo "::error::Version $version is already published. Raise the version in src-tauri/tauri.conf.json first."
-            exit 1
-          fi
-          {
-            cat docs/release-notes.md
-            printf '\nSHA-256: `%s`\n' "$(sha256sum ./*-setup.exe | cut -d' ' -f1)"
-          } > notes.md
-          gh release create "v$version" ./*-setup.exe --target "$GITHUB_SHA" --title "Orchard $version" --notes-file notes.md
+          sha256sum ./*-setup.exe
+          gh release upload "$TAG" ./*-setup.exe --clobber

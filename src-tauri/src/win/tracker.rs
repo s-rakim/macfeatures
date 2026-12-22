@@ -64,6 +64,7 @@ pub fn start() {
                 if ticks % 3 == 0 {
                     lights::sync(true);
                 }
+                crate::views::hold_places();
                 if ticks % 10 == 0 {
                     taskbar::enforce();
                 }
