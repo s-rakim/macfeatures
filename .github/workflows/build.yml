@@ -1,0 +1,93 @@
+name: Build
+
+# Every push is built and tested on Windows. To publish, open the Actions tab,
+# pick Build, and press "Run workflow".
+on:
+  push:
+    branches: ["**"]
+    paths-ignore: ["**.md", "docs/**"]
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the installer on the Releases page
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: ${{ github.event_name == 'push' }}
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: windows-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
+          restore-keys: windows-${{ hashFiles('Cargo.lock') }}-
+
+      - name: Unit tests
+        run: cargo test --workspace
+
+      - name: Tests on a live desktop
+        run: cargo test -p orchard -- --ignored --test-threads=1 --nocapture
+
+      - name: Build the installer
+        run: npx --yes "@tauri-apps/cli@2.13.1" build --bundles nsis
+
+      - name: Install it, open it, and look
+        shell: pwsh
+        run: ./tools/smoke.ps1
+
+      - name: Keep the screenshots
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: screenshots
+          path: shots
+          if-no-files-found: ignore
+
+      - name: Keep the installer
+        uses: actions/upload-artifact@v7
+        with:
+          name: installer
+          path: target/release/bundle/nsis/*-setup.exe
+          if-no-files-found: error
+
+  release:
+    needs: windows
+    if: github.event_name == 'workflow_dispatch' && inputs.publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: installer
+
+      - name: Publish
+        run: |
+          version=$(jq -r .version src-tauri/tauri.conf.json)
+          if gh release view "v$version" >/dev/null 2>&1; then
+            echo "::error::Version $version is already published. Raise the version in src-tauri/tauri.conf.json first."
+            exit 1
+          fi
+          {
+            cat docs/release-notes.md
+            printf '\nSHA-256: `%s`\n' "$(sha256sum ./*-setup.exe | cut -d' ' -f1)"
+          } > notes.md
+          gh release create "v$version" ./*-setup.exe --target "$GITHUB_SHA" --title "Orchard $version" --notes-file notes.md
