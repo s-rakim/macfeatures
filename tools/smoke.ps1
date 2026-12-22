@@ -118,7 +118,13 @@ foreach ($round in 1..2) {
   [Desk]::CloseTitled($app.Id, 'System Settings')
   Start-Sleep 3
 }
-Get-Content "$env:APPDATA\app.orchard.desktop\start.log" | ForEach-Object { Write-Host "      log: $_" }
+# This machine runs everything as administrator. An ordinary double click has to
+# get through to an Orchard started that way.
+runas /trustlevel:0x20000 "$exe" | Out-Null
+$shown = Wait-Until 20 { (Ours $app.Id).Count -eq 4 }
+Check 'an ordinary launch reaches one run as administrator' $shown "$((Ours $app.Id).Count) windows"
+[Desk]::CloseTitled($app.Id, 'System Settings')
+Start-Sleep 3
 
 # A copy that got stuck while starting must not block the next one.
 $log = "$env:APPDATA\app.orchard.desktop\start.log"

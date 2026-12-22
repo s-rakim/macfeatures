@@ -88,6 +88,10 @@ pub fn step(name: &str) {
 }
 
 pub fn done() {
+    // This is the window a second launch talks to.
+    if let Ok(h) = unsafe { FindWindowW(None, windows::core::w!("app.orchard.desktop-siw")) } {
+        crate::win::hear_everyone(h);
+    }
     UP.store(true, SeqCst);
     write("up", false);
 }

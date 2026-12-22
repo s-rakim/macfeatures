@@ -60,6 +60,7 @@ pub fn start() {
         let ex = WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE;
         let Ok(w) = CreateWindowExW(ex, class.ptr(), None, WS_POPUP, 0, 0, 0, 0, None, None, Some(instance), None) else { return };
         OURS.store(raw(w), SeqCst);
+        super::hear_everyone(w);
         stay_first(w);
         // Apps answer this by adding their icons again, as if Explorer restarted.
         let hello = RegisterWindowMessageW(windows::core::w!("TaskbarCreated"));

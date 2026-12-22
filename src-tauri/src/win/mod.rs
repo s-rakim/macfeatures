@@ -45,6 +45,13 @@ pub unsafe fn take(p: PWSTR) -> String {
     s
 }
 
+/// Windows stops ordinary programs messaging one run as administrator. If that's
+/// how Orchard was started, let through the messages others need to send us.
+pub fn hear_everyone(h: HWND) {
+    use windows::Win32::UI::WindowsAndMessaging::{ChangeWindowMessageFilterEx, MSGFLT_ALLOW, WM_COPYDATA};
+    let _ = unsafe { ChangeWindowMessageFilterEx(h, WM_COPYDATA, MSGFLT_ALLOW, None) };
+}
+
 /// The shell wants COM on whichever thread calls it. Repeat calls are free.
 pub fn com() {
     let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
