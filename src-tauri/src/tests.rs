@@ -213,3 +213,66 @@ fn home_screen_setting_writes_and_cleans_up() {
     assert_eq!((queue.get_u32("StartupDelayInMSec").ok(), queue.get_u32("WaitForIdleState").ok()), (None, Some(1)));
     let _ = queue.remove_value("WaitForIdleState");
 }
+
+/* A second dock that stands in for the taskbar and passes messages along. */
+
+const RIVAL: &str = "ORCHARD_TEST_RIVAL";
+
+unsafe extern "system" fn rival(w: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    if msg == WM_COPYDATA {
+        let mut after = None;
+        while let Ok(next) = FindWindowExW(None, after, windows::core::w!("Shell_TrayWnd"), None) {
+            if next != w {
+                return SendMessageW(next, msg, Some(wp), Some(lp));
+            }
+            after = Some(next);
+        }
+        return LRESULT(0);
+    }
+    DefWindowProcW(w, msg, wp, lp)
+}
+
+/// Does nothing unless the test below started it.
+#[test]
+#[ignore]
+fn other_dock() {
+    if std::env::var(RIVAL).is_err() {
+        return;
+    }
+    unsafe {
+        let class = windows::core::w!("Shell_TrayWnd");
+        RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(rival), lpszClassName: class, ..Default::default() });
+        CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW, class, windows::core::w!("rival"), WS_POPUP, 0, 0, 0, 0, None, None, None, None).unwrap();
+        let mut msg = MSG::default();
+        while GetMessageW(&mut msg, None, 0, 0).as_bool() {
+            DispatchMessageW(&msg);
+        }
+    }
+}
+
+#[test]
+#[ignore]
+fn gets_along_with_another_dock() {
+    crate::share_for_tests();
+    let mut other = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--ignored", "--exact", "tests::other_dock"])
+        .env(RIVAL, "1")
+        .spawn()
+        .unwrap();
+    let there = wait_for("the other dock", || unsafe { FindWindowW(windows::core::w!("Shell_TrayWnd"), windows::core::w!("rival")).ok() });
+    tray::start();
+    wait_for("our tray window", || (tray::window() != 0).then_some(()));
+    let mut d = orchard_core::tray::compose(1, 0, 99, 4, 0, 0, "nobody", 0);
+    let copy = COPYDATASTRUCT { dwData: 1, cbData: d.len() as u32, lpData: d.as_mut_ptr() as *mut _ };
+    // Whichever of us hears it first, it has to end up answered, not in a loop.
+    for to in [hwnd(tray::window()), there] {
+        let begun = Instant::now();
+        let mut answer = 0;
+        let r = unsafe { SendMessageTimeoutW(to, WM_COPYDATA, WPARAM(0), LPARAM(&copy as *const _ as isize), SMTO_NORMAL, 8000, Some(&mut answer)) };
+        assert!(r.0 != 0 && begun.elapsed() < Duration::from_secs(5), "took {:?}", begun.elapsed());
+    }
+    assert_ne!(taskbar::main_taskbar(), Some(there));
+    other.kill().unwrap();
+    tray::stop();
+    wait_for("our tray window to close", || unsafe { FindWindowW(windows::core::w!("Shell_TrayWnd"), None) }.map_or(true, |w| tracker::pid(w) != std::process::id()).then_some(()));
+}

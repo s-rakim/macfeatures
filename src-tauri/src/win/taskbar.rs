@@ -19,11 +19,12 @@ fn data() -> APPBARDATA {
     APPBARDATA { cbSize: size_of::<APPBARDATA>() as u32, ..Default::default() }
 }
 
-/// Explorer's taskbar, skipping the stand-in we put up to hear about tray icons.
+/// Explorer's own taskbar. Other docks put up stand-ins like ours, and passing
+/// messages to one that passes them back would go round forever.
 pub fn main_taskbar() -> Option<HWND> {
     let mut after = None;
     while let Ok(next) = unsafe { FindWindowExW(None, after, wide("Shell_TrayWnd").ptr(), None) } {
-        if super::tracker::pid(next) != std::process::id() {
+        if super::tracker::exe_name(next).as_deref() == Some("explorer.exe") {
             return Some(next);
         }
         after = Some(next);

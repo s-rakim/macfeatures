@@ -5,6 +5,7 @@ compile_error!("Orchard only runs on Windows. Build it with --target x86_64-pc-w
 
 mod commands;
 mod files;
+mod startup;
 #[cfg(test)]
 mod tests;
 mod views;
@@ -95,10 +96,12 @@ pub fn apply(s: &Settings) {
 }
 
 fn setup(handle: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
+    startup::step("reading settings");
     let _ = APP.set(handle.clone());
     let dir = handle.path().app_data_dir()?;
     std::fs::create_dir_all(&dir)?;
     let mut settings = std::fs::read_to_string(dir.join("settings.json")).map(|t| Settings::parse(&t)).unwrap_or_default();
+    startup::step("listing apps");
     let installed = apps::installed();
     if settings.dock.pinned.is_empty() {
         settings.dock.pinned = apps::starter_dock(&installed);
@@ -110,16 +113,20 @@ fn setup(handle: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     let _ = SHARED.set(Shared::new(dir, settings.clone(), installed));
 
     // Windows first: if the web view can't start, the taskbar stays untouched.
+    startup::step("opening windows");
     views::create()?;
+    startup::step("taking over the taskbar");
     taskbar::remember();
     apply(&settings);
     taskbar::start_guard();
+    startup::step("placing the dock and menu bar");
     views::layout();
     for label in views::FLOATING {
         views::click_through(label, true);
     }
     views::set_bars_visible(true);
 
+    startup::step("starting services");
     audio::start();
     media::start();
     display::start();
@@ -132,6 +139,7 @@ fn setup(handle: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     files::start([p.desktop_dir(), p.document_dir(), p.download_dir(), p.picture_dir(), p.audio_dir(), p.video_dir()].into_iter().flatten().collect());
     std::thread::spawn(housekeeping);
 
+    startup::step("adding the tray icon");
     let menu = Menu::with_items(
         handle,
         &[&MenuItem::with_id(handle, "settings", "Settings…", true, None::<&str>)?, &MenuItem::with_id(handle, "quit", "Quit Orchard", true, None::<&str>)?],
@@ -147,6 +155,7 @@ fn setup(handle: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     if welcome {
         views::open_settings("welcome");
     }
+    startup::done();
     Ok(())
 }
 
@@ -218,6 +227,8 @@ fn main() {
         }
         return;
     }
+    startup::begin();
+    startup::step("starting the web view");
     if at_login(&args) && wants_startup_screen() {
         curtain::raise();
     }
