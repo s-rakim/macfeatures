@@ -73,6 +73,10 @@ fn reserves_and_releases_screen_space() {
         unsafe { SystemParametersInfoW(SPI_GETWORKAREA, 0, Some(&mut r as *mut _ as *mut _), Default::default()).unwrap() };
         r
     };
+    // Our stand-in taskbar is up in real life, and mustn't get in the way.
+    crate::share_for_tests();
+    tray::start();
+    wait_for("our tray window", || (tray::window() != 0).then_some(()));
     let before = work();
     let (mut child, h) = notepad();
     let id = h.0 as isize;
@@ -81,6 +85,7 @@ fn reserves_and_releases_screen_space() {
     wait_for("the reserved strip", || (work().top == 32).then_some(()));
     taskbar::release(id);
     wait_for("the strip to come back", || (work() == before).then_some(()));
+    tray::stop();
     tracker::close(hwnd(id));
     let _ = child.kill();
 }
@@ -170,7 +175,7 @@ fn hidden_apps_show_up_take_clicks_and_leave() {
 
     tray::click(&extra.id, false);
     tray::click(&extra.id, true);
-    let heard = wait_for("four clicks", || std::fs::read_to_string(&log).ok().filter(|t| t.lines().count() >= 4));
+    let heard = wait_for("four clicks", || std::fs::read_to_string(&log).ok().filter(|t| t.matches('\n').count() >= 4));
     // Left down, left up, right down, right up, each with the icon's own number.
     assert_eq!(heard.lines().collect::<Vec<_>>(), ["5 201", "5 202", "5 204", "5 205"]);
 

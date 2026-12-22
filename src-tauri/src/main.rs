@@ -227,8 +227,10 @@ fn main() {
         }
         return;
     }
-    startup::begin();
-    startup::step("starting the web view");
+    if startup::make_way() {
+        startup::begin();
+        startup::step("starting the web view");
+    }
     if at_login(&args) && wants_startup_screen() {
         curtain::raise();
     }

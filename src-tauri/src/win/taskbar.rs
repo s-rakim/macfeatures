@@ -32,6 +32,25 @@ pub fn main_taskbar() -> Option<HWND> {
     None
 }
 
+/// App bar requests go to whichever taskbar window comes first, and only
+/// Explorer's can act on them. So put it first for the moment that takes.
+unsafe fn app_bar(message: u32, data: *mut APPBARDATA) -> usize {
+    static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+    let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    let first = |w: HWND| {
+        let _ = SetWindowPos(w, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    };
+    let ours = super::tray::window();
+    if let Some(real) = main_taskbar() {
+        first(real);
+    }
+    let answer = SHAppBarMessage(message, data);
+    if ours != 0 {
+        first(hwnd(ours));
+    }
+    answer
+}
+
 fn taskbars() -> Vec<HWND> {
     let mut found: Vec<HWND> = main_taskbar().into_iter().collect();
     unsafe {
@@ -48,12 +67,12 @@ fn set_state(state: u32) {
     let mut d = data();
     d.hWnd = taskbars().first().copied().unwrap_or_default();
     d.lParam = LPARAM(state as isize);
-    unsafe { SHAppBarMessage(ABM_SETSTATE, &mut d) };
+    unsafe { app_bar(ABM_SETSTATE, &mut d) };
 }
 
 /// Notes how the taskbar was set up, before anything of ours changes it.
 pub fn remember() {
-    let state = unsafe { SHAppBarMessage(ABM_GETSTATE, &mut data()) } as u32;
+    let state = unsafe { app_bar(ABM_GETSTATE, &mut data()) } as u32;
     ORIGINAL.store(state + 1, SeqCst);
 }
 
@@ -136,7 +155,7 @@ pub fn reserve(window: isize, top: bool, screen: RECT, thickness: i32) {
     unsafe {
         if !bars.contains(&window) {
             d.uCallbackMessage = WM_APP + 77;
-            if SHAppBarMessage(ABM_NEW, &mut d) == 0 {
+            if app_bar(ABM_NEW, &mut d) == 0 {
                 return;
             }
             bars.push(window);
@@ -148,7 +167,7 @@ pub fn reserve(window: isize, top: bool, screen: RECT, thickness: i32) {
         } else {
             d.rc.top = screen.bottom - thickness;
         }
-        SHAppBarMessage(ABM_SETPOS, &mut d);
+        app_bar(ABM_SETPOS, &mut d);
     }
 }
 
@@ -158,7 +177,7 @@ pub fn release(window: isize) {
         bars.remove(i);
         let mut d = data();
         d.hWnd = hwnd(window);
-        unsafe { SHAppBarMessage(ABM_REMOVE, &mut d) };
+        unsafe { app_bar(ABM_REMOVE, &mut d) };
     }
 }
 

@@ -6,7 +6,9 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::sync::Mutex;
 use std::time::Duration;
-use windows::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR, MB_SETFOREGROUND, MB_TOPMOST};
+use windows::Win32::Foundation::CloseHandle;
+use windows::Win32::System::Threading::{OpenProcess, TerminateProcess, WaitForSingleObject, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE};
+use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, IsHungAppWindow, MessageBoxW, MB_ICONERROR, MB_SETFOREGROUND, MB_TOPMOST};
 
 static STEP: Mutex<String> = Mutex::new(String::new());
 static UP: AtomicBool = AtomicBool::new(false);
@@ -24,6 +26,37 @@ fn write(line: &str, fresh: bool) {
     if let Ok(mut f) = file {
         let _ = writeln!(f, "{line}");
     }
+}
+
+/// True when the last start got all the way. Copies from before there was a log
+/// get the benefit of the doubt.
+fn finished(log: &str) -> bool {
+    log.trim().is_empty() || log.lines().any(|l| l == "up")
+}
+
+/// Deals with a copy that's already running. A healthy one is left to answer; a
+/// stuck one would swallow every attempt to open Orchard, so it's closed.
+/// Returns whether this copy is the one starting up.
+pub fn make_way() -> bool {
+    let Ok(other) = (unsafe { FindWindowW(None, windows::core::w!("app.orchard.desktop-siw")) }) else { return true };
+    let pid = crate::win::tracker::pid(other);
+    let path = log_file().unwrap_or_default();
+    let log = std::fs::read_to_string(&path).unwrap_or_default();
+    let quiet = path.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).unwrap_or_default();
+    let stuck = (!finished(&log) && quiet > Duration::from_secs(20)) || unsafe { IsHungAppWindow(other) }.as_bool();
+    if !stuck {
+        return false;
+    }
+    unsafe {
+        if let Ok(process) = OpenProcess(PROCESS_TERMINATE | PROCESS_SYNCHRONIZE, false, pid) {
+            let _ = TerminateProcess(process, 1);
+            WaitForSingleObject(process, 5000);
+            let _ = CloseHandle(process);
+        }
+    }
+    // Its helper puts the taskbar back; let that finish before we take over.
+    std::thread::sleep(Duration::from_millis(1500));
+    true
 }
 
 pub fn begin() {

@@ -101,6 +101,16 @@ Start-Sleep 5
 Shot '3-with-an-app'
 Stop-Process $note -Force -ErrorAction SilentlyContinue
 
+# A copy that got stuck while starting must not block the next one.
+$log = "$env:APPDATA\app.orchard.desktop\start.log"
+Check 'start log says it came up' ((Get-Content $log) -contains 'up')
+Set-Content $log "Orchard`nopening windows"
+(Get-Item $log).LastWriteTime = (Get-Date).AddMinutes(-2)
+$stuck = $app
+$app = Start-Process $exe -PassThru
+Check 'a stuck copy is replaced by a working one' ((Wait-Until 45 { $stuck.HasExited -and (Ours $app.Id).Count -ge 3 }) -and -not $app.HasExited)
+Start-Sleep 4
+
 # Pull the plug. The helper has to put the taskbar back by itself.
 Stop-Process -Id $app.Id -Force
 if ($hadTaskbar) { Check 'taskbar returns after a crash' (Wait-Until 15 { [Desk]::TaskbarShows(0) }) }

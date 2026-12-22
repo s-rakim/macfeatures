@@ -47,7 +47,6 @@ pub fn now() -> Vec<Extra> {
     EXTRAS.lock().unwrap().iter().filter(|e| !e.hidden && e.callback != 0).cloned().collect()
 }
 
-#[cfg(test)]
 pub fn window() -> isize {
     OURS.load(SeqCst)
 }
