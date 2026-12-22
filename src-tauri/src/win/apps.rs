@@ -6,9 +6,12 @@ use orchard_core::icon;
 use serde::{Deserialize, Serialize};
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
-use windows::core::{Interface, HSTRING};
-use windows::Win32::Foundation::{PROPERTYKEY, SIZE};
+use windows::core::{Interface, HSTRING, PCWSTR};
+use windows::Win32::Foundation::{CloseHandle, HANDLE, PROPERTYKEY, SIZE};
 use windows::Win32::Graphics::Gdi::*;
+use windows::Win32::Security::{TOKEN_DUPLICATE, TOKEN_QUERY};
+use windows::Win32::System::Environment::{CreateEnvironmentBlock, DestroyEnvironmentBlock};
+use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::{DestroyIcon, GetIconInfo, HICON, ICONINFO, SW_SHOWNORMAL};
 
@@ -87,10 +90,43 @@ pub fn launch(id: &str) -> Result<(), String> {
     open(&path)
 }
 
+/// Apps inherit our environment, and ours dates from when Orchard started. Get
+/// the current one, so a terminal opened from the dock knows about anything
+/// installed since, just as one opened from the Start menu would.
+fn freshen_environment() {
+    unsafe {
+        let mut token = HANDLE::default();
+        if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY | TOKEN_DUPLICATE, &mut token).is_err() {
+            return;
+        }
+        let mut block = std::ptr::null_mut();
+        if CreateEnvironmentBlock(&mut block, Some(token), false).is_ok() {
+            // Strings one after another, each ending in a zero, then an empty one.
+            let mut at = block as *const u16;
+            while *at != 0 {
+                let line = PCWSTR(at);
+                let text = String::from_utf16_lossy(line.as_wide());
+                at = at.add(line.len() + 1);
+                // Entries like "=C:=C:\\" are cmd's own notes, not variables.
+                if let Some((name, value)) = text.split_once('=').filter(|(n, _)| !n.is_empty()) {
+                    if std::env::var_os(name).is_none_or(|v| v != value) {
+                        std::env::set_var(name, value);
+                    }
+                }
+            }
+            let _ = DestroyEnvironmentBlock(block);
+        }
+        let _ = CloseHandle(token);
+    }
+}
+
 /// Opens a file, folder, web address or shell location with its default app.
 pub fn open(what: &str) -> Result<(), String> {
     com();
-    let r = unsafe { ShellExecuteW(None, windows::core::w!("open"), wide(what).ptr(), None, None, SW_SHOWNORMAL) };
+    freshen_environment();
+    // Terminals open in your own folder, not wherever Orchard is installed.
+    let home = wide(std::env::var_os("USERPROFILE").unwrap_or_default());
+    let r = unsafe { ShellExecuteW(None, windows::core::w!("open"), wide(what).ptr(), None, home.ptr(), SW_SHOWNORMAL) };
     // Anything above 32 is success; it's been that way since Windows 3.
     if r.0 as isize > 32 {
         Ok(())

@@ -67,9 +67,14 @@ pub fn start() {
             publish(&reports);
             let mut failed = false;
             for r in &mut reports {
-                match fetch(&forecast_url(&r.place, wanted.fahrenheit)).ok().and_then(|t| parse(&t)) {
+                let answer = fetch(&forecast_url(&r.place, wanted.fahrenheit));
+                match answer.as_ref().ok().and_then(|t| parse(t)) {
                     Some(f) => r.forecast = Some(f),
-                    None => failed = true,
+                    None => {
+                        failed = true;
+                        #[cfg(debug_assertions)]
+                        eprintln!("weather for {}: {answer:?}", r.place.name);
+                    }
                 }
             }
             publish(&reports);

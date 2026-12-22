@@ -202,7 +202,7 @@ const PANES = {
           toggle("Alt Space opens Spotlight", null, "spotlightKey"),
           toggle("Volume keys use the island", "Sixteen steps, and no Windows volume pop-up", "volumeKeys"),
           toggle("Alt works like Command", "Alt C copies, Alt V pastes, Alt W closes a tab, Alt Q quits, Alt H hides", "macShortcuts")),
-        hint("With Alt as Command, Alt plus a letter no longer opens Windows menus. AltGr still types special characters."),
+        hint("With Alt as Command, Alt plus a letter no longer opens Windows menus. AltGr still types special characters, and terminals such as PowerShell keep all their usual keys."),
         heading("Hot corners"),
         group(names.map((n, i) => {
           const pick = h("select", { "aria-label": n, onchange: () => patch({ corners: state.settings.corners.map((c, k) => (k === i ? pick.value : c)) }) }, acts.map(([v, t]) => h("option", { value: v }, t)));

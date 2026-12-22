@@ -34,6 +34,7 @@ Quit from the tree menu in the top left, or press **Ctrl Alt Shift Q** at any ti
 
 - The dock and menu bar appear on your main display only.
 - Window buttons sit on the right, where Windows puts them, and only on the front window. Apps with unusual title bars keep their own.
+- PowerShell, Command Prompt and other terminals work exactly as before. Orchard leaves their keys alone, and Edit > Copy there never sends the Ctrl C that stops a command.
 - The File, Edit and View menus send standard shortcuts, so they do whatever the app does with those keys.
 - Apps running as administrator ignore clicks and shortcuts from Orchard. Windows blocks that on purpose.
 - Weather comes from [Open-Meteo](https://open-meteo.com/), free for non-commercial use. It gets each place's position to about a kilometer. Nothing else leaves your PC, apart from web searches you choose to run.

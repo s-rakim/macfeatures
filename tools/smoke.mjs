@@ -1,5 +1,5 @@
 // Talks to a running Orchard over its debugging port. Used by smoke.ps1.
-const [step] = process.argv.slice(2);
+const [step, detail] = process.argv.slice(2);
 const pages = await (await fetch("http://127.0.0.1:9333/json")).json();
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -36,6 +36,10 @@ function expect(what, ok, detail = "") {
 const invoke = (name, args = {}) => `await window.__TAURI__.core.invoke(${JSON.stringify(name)}, ${JSON.stringify(args)})`;
 
 const steps = {
+  async launch() {
+    const { run } = await page("dock");
+    await run(invoke("launch", { id: detail }));
+  },
   async weather() {
     const { run } = await page("dock");
     const [place] = await run(invoke("find_places", { query: "Lagos" }));
@@ -46,7 +50,14 @@ const steps = {
       await wait(500);
       text = await run(`document.querySelector(".reading")?.textContent ?? ""`);
     }
-    expect("dock shows the temperature", /-?\d+°Lagos/.test(text), text);
+    const shown = /-?\d+°Lagos/.test(text);
+    if (!shown) {
+      // GitHub's machines share addresses, and the free service limits each one.
+      const direct = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${place.lat}&longitude=${place.lon}&current=temperature_2m`);
+      console.log(`      the service itself says ${direct.status}: ${(await direct.text()).slice(0, 160)}`);
+      if (direct.status === 429) return console.log("      skipped: this machine is over the service's limit");
+    }
+    expect("dock shows the temperature", shown, text);
   },
   async spotlight() {
     const { run } = await page("spotlight");

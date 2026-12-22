@@ -227,6 +227,10 @@ pub fn exe_path(pid: u32) -> Option<String> {
     }
 }
 
+pub fn is_terminal(h: HWND) -> bool {
+    orchard_core::terminal::is_terminal(&class(h), &exe_name(h).unwrap_or_default())
+}
+
 pub fn exe_name(h: HWND) -> Option<String> {
     exe_path(pid(h))?.rsplit('\\').next().map(str::to_lowercase)
 }

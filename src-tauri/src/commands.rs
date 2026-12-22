@@ -2,7 +2,7 @@
 
 use crate::win::{apps, audio, curtain, display, hwnd, input, media, system, taskbar, tracker, tray, weather};
 use crate::{apply, emit, files, shared, views, wallpaper};
-use orchard_core::{calc, search::score};
+use orchard_core::{calc, search::score, terminal};
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::time::Duration;
@@ -252,7 +252,12 @@ async fn menu_do(action: String) -> Done {
             "right" => return tracker::tile(front, false),
             _ => {}
         }
-        if action != "win+tab" && action != "win+d" {
+        let action = match tracker::is_terminal(front).then(|| terminal::chord(&action)) {
+            Some(None) => return,
+            Some(Some(safe)) => safe.to_string(),
+            None => action,
+        };
+        if !action.starts_with("win+") {
             tracker::activate(front);
             std::thread::sleep(Duration::from_millis(80));
         }

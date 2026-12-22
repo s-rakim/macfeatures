@@ -107,6 +107,10 @@ fn handle(vk: VIRTUAL_KEY, press: bool, alt: bool) -> bool {
         return false;
     }
     let letter = vk.0 as u8;
+    // Terminals keep every key exactly as they've always had it.
+    if tracker::is_terminal(tracker::front()) {
+        return false;
+    }
     match letter {
         b'Q' | b'H' | b'M' => {
             send(&[key(NOTHING, false), key(NOTHING, true)]);

@@ -27,6 +27,9 @@ public static class Desk {
       if (r.Right > r.Left && r.Bottom > r.Top) all.Add(string.Format("{0} {1},{2} {3}x{4}", Class(h), r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top)); } return true; }, IntPtr.Zero);
     return all.ToArray();
   }
+  [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
+  public static string FrontTitle() { var s = new StringBuilder(300); GetWindowText(GetForegroundWindow(), s, 300); return s.ToString(); }
   public static bool TaskbarShows(uint notPid) {
     bool shows = false;
     EnumWindows((h, l) => { if (Class(h) == "Shell_TrayWnd" && Pid(h) != notPid && IsWindowVisible(h)) shows = true; return true; }, IntPtr.Zero);
@@ -48,6 +51,8 @@ $script:failed = 0
 function Check($what, $ok, $detail = '') {
   if ($ok) { Write-Host "PASS  $what" } else { Write-Host "::error::FAIL  $what $detail"; $script:failed++ }
 }
+# Several ordinary characters are commands to SendKeys unless they're in braces.
+function TypeLine($text) { [System.Windows.Forms.SendKeys]::SendWait(($text -replace '[+^%~(){}\[\]]', '{$0}') + '{ENTER}') }
 function Ours($id) { @([Desk]::Visible($id) -match '^Tauri Window') }
 # Menu bar flush with the top of the screen, dock flush with the bottom.
 function Settled($id) {
@@ -125,6 +130,30 @@ $env:ORCHARD_INSPECT_PORT = '9333'
 $app = Start-Process target\debug\orchard.exe '--login' -PassThru -NoNewWindow
 Check 'debug build opens' (Wait-Until 45 { (Ours $app.Id).Count -ge 3 })
 Start-Sleep 5
+# Terminals opened from Orchard have to behave like any other. This variable is
+# set after Orchard started, the way an installer adds a new command to PATH.
+[Environment]::SetEnvironmentVariable('ORCHARD_FRESH', 'yes', 'User')
+$terminals = @{
+  cmd = @{ path = 'C:\Windows\System32\cmd.exe'; title = 'cmd.exe'; type = 'echo %ORCHARD_FRESH% %CD% > "OUT"' }
+  powershell = @{ path = 'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe'; title = 'powershell'; type = '"$env:ORCHARD_FRESH $PWD" | Out-File -Encoding ascii "OUT"' }
+}
+foreach ($name in $terminals.Keys) {
+  $t = $terminals[$name]
+  $out = Join-Path $env:TEMP "orchard-$name.txt"
+  Remove-Item $out -ErrorAction SilentlyContinue
+  node tools/smoke.mjs launch "exe:$($t.path)"
+  # Only type once the new window is really in front.
+  $front = Wait-Until 15 { [Desk]::FrontTitle() -match $t.title }
+  Start-Sleep 2
+  Shot "8-$name"
+  if ($front) { TypeLine $t.type.Replace('OUT', $out) }
+  [void](Wait-Until 10 { (Test-Path $out) -and (Get-Item $out).Length -gt 0 })
+  $said = if (Test-Path $out) { (Get-Content $out -Raw).Trim() } else { "nothing, with '$([Desk]::FrontTitle())' in front" }
+  Check "$name opens from Orchard, runs commands, and sees new settings" ($said -eq "yes $env:USERPROFILE") "got: $said"
+  if ($front) { TypeLine 'exit' }
+  Start-Sleep 1
+}
+
 foreach ($step in 'weather', 'spotlight', 'control', 'launchpad', 'apps') {
   node tools/smoke.mjs $step
   Check "in the app: $step" ($LASTEXITCODE -eq 0)
