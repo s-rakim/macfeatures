@@ -33,6 +33,10 @@ public static class Desk {
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
   [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint x, uint y, uint d, UIntPtr e);
   public static void Click() { mouse_event(2, 0, 0, 0, UIntPtr.Zero); System.Threading.Thread.Sleep(60); mouse_event(4, 0, 0, 0, UIntPtr.Zero); }
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
+  public static void CloseTitled(uint pid, string title) {
+    EnumWindows((h, l) => { var s = new StringBuilder(300); GetWindowText(h, s, 300); if (Pid(h) == pid && s.ToString() == title) PostMessage(h, 0x10, IntPtr.Zero, IntPtr.Zero); return true; }, IntPtr.Zero);
+  }
   public static bool TaskbarShows(uint notPid) {
     bool shows = false;
     EnumWindows((h, l) => { if (Class(h) == "Shell_TrayWnd" && Pid(h) != notPid && IsWindowVisible(h)) shows = true; return true; }, IntPtr.Zero);
@@ -100,6 +104,21 @@ $note = Start-Process notepad -WindowStyle Maximized -PassThru
 Start-Sleep 5
 Shot '3-with-an-app'
 Stop-Process $note -Force -ErrorAction SilentlyContinue
+
+# Close the window, the way its red button does, then open Orchard again.
+[Desk]::CloseTitled($app.Id, 'System Settings')
+Start-Sleep 4
+Check 'keeps running after its window is closed' (-not $app.HasExited -and (Ours $app.Id).Count -eq 3) "exited: $($app.HasExited), $((Ours $app.Id).Count) windows"
+foreach ($round in 1..2) {
+  $again = Start-Process $exe -PassThru
+  $shown = Wait-Until 20 { (Ours $app.Id).Count -eq 4 }
+  Start-Sleep 2
+  Shot "2-reopened-$round"
+  Check "opening it again brings the window back ($round)" $shown "first copy exited: $($app.HasExited), $((Ours $app.Id).Count) windows, second copy exited: $($again.HasExited)"
+  [Desk]::CloseTitled($app.Id, 'System Settings')
+  Start-Sleep 3
+}
+Get-Content "$env:APPDATA\app.orchard.desktop\start.log" | ForEach-Object { Write-Host "      log: $_" }
 
 # A copy that got stuck while starting must not block the next one.
 $log = "$env:APPDATA\app.orchard.desktop\start.log"
