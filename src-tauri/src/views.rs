@@ -183,6 +183,12 @@ pub fn hits(label: &str, x: i32, y: i32) -> bool {
     p.hits.iter().any(|[l, t, w, h]| x >= *l && x < l + w && y >= *t && y < t + h)
 }
 
+/// A screen position as the page inside that window would measure it.
+pub fn inside(label: &str, x: i32) -> f64 {
+    let left = PLACES.lock().unwrap().as_ref().and_then(|p| p.get(label)).map_or(0, |p| p.x);
+    (x - left) as f64 / screen().scale
+}
+
 pub fn click_through(label: &str, on: bool) {
     // Done by hand: Tauri's own switch re-applies its idea of whether the window
     // is showing, and it doesn't know about bars shown without taking focus.

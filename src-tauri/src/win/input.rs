@@ -179,6 +179,10 @@ fn watch_cursor() {
             }
             inside[i] = over;
             views::click_through(label, !over);
+            if over {
+                // A mouse at rest sends the page nothing, so say it's there.
+                crate::emit_to(label, "enter", views::inside(label, p.x));
+            }
         }
         let here = views::corner_at(p.x, p.y);
         if here != corner {

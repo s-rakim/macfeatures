@@ -60,7 +60,7 @@ impl Default for Dock {
             size: 54,
             magnify: true,
             magnified: 84,
-            autohide: false,
+            autohide: true,
             bounce: true,
             indicators: true,
         }
@@ -135,6 +135,9 @@ impl Default for Weather {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Settings {
+    /// Which defaults a saved file was written with. Missing means the first ones.
+    #[serde(default = "first_revision")]
+    pub revision: u32,
     pub appearance: Appearance,
     pub accent: String,
     pub icon_style: IconStyle,
@@ -162,9 +165,16 @@ pub struct Settings {
     pub apps: BTreeMap<String, AppLook>,
 }
 
+const REVISION: u32 = 1;
+
+fn first_revision() -> u32 {
+    0
+}
+
 impl Default for Settings {
     fn default() -> Self {
         Self {
+            revision: REVISION,
             appearance: Appearance::Light,
             accent: "#0A84FF".into(),
             icon_style: IconStyle::Default,
@@ -204,6 +214,12 @@ impl Settings {
     }
 
     fn tidy(mut self) -> Self {
+        // The dock used to stay up by default. Move earlier files over once;
+        // after that it's up to the switch in Settings.
+        if self.revision < 1 {
+            self.dock.autohide = true;
+        }
+        self.revision = REVISION;
         self.dock.size = self.dock.size.clamp(32, 96);
         self.dock.magnified = self.dock.magnified.clamp(self.dock.size, 128);
         self.glass = if self.glass.is_finite() { self.glass.clamp(0.0, 1.0) } else { 0.35 };
@@ -306,6 +322,14 @@ mod tests {
         // And it stays that way after a restart.
         let mut saved = Settings::parse(&serde_json::to_string(&s).unwrap());
         assert!(!saved.greet(false));
+    }
+
+    #[test]
+    fn older_files_get_the_hiding_dock_once() {
+        let s = Settings::parse(r#"{"dock":{"autohide":false,"size":60}}"#);
+        assert!(s.dock.autohide && s.dock.size == 60);
+        let s = s.patched(&json!({"dock": {"autohide": false}})).unwrap();
+        assert!(!Settings::parse(&serde_json::to_string(&s).unwrap()).dock.autohide);
     }
 
     #[test]

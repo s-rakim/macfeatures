@@ -36,6 +36,10 @@ function expect(what, ok, detail = "") {
 const invoke = (name, args = {}) => `await window.__TAURI__.core.invoke(${JSON.stringify(name)}, ${JSON.stringify(args)})`;
 
 const steps = {
+  async away() {
+    const { run } = await page("dock");
+    console.log(await run(`document.querySelector(".stage").classList.contains("away")`));
+  },
   /** Prints where the Launchpad icon is, for a real mouse to click. */
   async where() {
     const { run } = await page("dock");

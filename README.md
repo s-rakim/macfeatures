@@ -13,7 +13,7 @@ Quit from the tree menu in the top left, or press **Ctrl Alt Shift Q** at any ti
 
 ## What it does
 
-**Dock.** Magnifies under the pointer, bounces apps while they open, and marks the ones running. Drag icons to rearrange them, or drag one up and off to remove it. Right-click for windows and options. The weather sits at the right-hand end.
+**Dock.** Stays out of the way until you move the mouse to the bottom of the screen (or always there, if you prefer). Magnifies under the pointer, bounces apps while they open, and marks the ones running. Drag icons to rearrange them, or drag one up and off to remove it. Right-click for windows and options. The weather sits at the right-hand end.
 
 **Menu bar.** The front app's name, with File, Edit, View and Window menus that send the usual shortcuts to it. Weather, battery, network, Spotlight, Control Center and the clock are on the right. 
 **Hidden apps.** Apps that run in the background, like chat, cloud sync and game launchers, sit behind an arrow in the menu bar. Click one to open it, or right-click for its own menu. Favorites can stay in the menu bar for good.

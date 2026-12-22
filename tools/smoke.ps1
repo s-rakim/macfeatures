@@ -92,7 +92,7 @@ Check 'stays running' (-not $app.HasExited) "exit $($app.ExitCode)"
 Check 'menu bar, dock, island and Welcome are up' $up "$($windows.Count) windows"
 Check 'menu bar and dock sit at the screen edges' (Settled $app.Id)
 $now = [Desk]::WorkArea()
-Check 'maximized windows will clear the menu bar and dock' ($now.Top -ge 30 -and $now.Bottom -lt [System.Windows.Forms.Screen]::PrimaryScreen.Bounds.Bottom - 40) "work area $($now.Top) to $($now.Bottom)"
+Check 'maximized windows clear the menu bar and use the hidden dock''s space' ($now.Top -ge 30 -and $now.Bottom -eq [System.Windows.Forms.Screen]::PrimaryScreen.Bounds.Bottom) "work area $($now.Top) to $($now.Bottom)"
 if ($hadTaskbar) { Check 'Windows taskbar is hidden' (-not [Desk]::TaskbarShows($app.Id)) }
 
 # A maximized app shows whether the reserved space and window buttons work.
@@ -123,7 +123,7 @@ Check 'menu bar and dock sit at the screen edges after booting' (Settled $app.Id
 
 # A real mouse over the dock and the island. Neither may vanish.
 $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-foreach ($spot in @('dock', ($b.Height - 40)), @('island', 12)) {
+foreach ($spot in @('dock', ($b.Height - 1)), @('island', 12)) {
   foreach ($nudge in 0..5) { [void][Desk]::SetCursorPos([int]($b.Width / 2) + $nudge * 6, $spot[1]); Start-Sleep -Milliseconds 120 }
   # Look before the self-repair could cover for it, and again once settled.
   $quick = (Ours $app.Id).Count
@@ -146,6 +146,12 @@ $env:ORCHARD_INSPECT_PORT = '9333'
 $app = Start-Process target\debug\orchard.exe '--login' -PassThru -NoNewWindow
 Check 'debug build opens' (Wait-Until 45 { (Ours $app.Id).Count -ge 3 })
 Start-Sleep 5
+# The dock is hidden until the mouse rests on the bottom edge.
+Check 'the dock starts hidden' ((node tools/smoke.mjs away) -eq 'true')
+[void][Desk]::SetCursorPos(500, [System.Windows.Forms.Screen]::PrimaryScreen.Bounds.Height - 1)
+Start-Sleep 2
+Check 'the dock comes up at the bottom edge' ((node tools/smoke.mjs away) -eq 'false')
+Shot '6-dock-up'
 $at = (node tools/smoke.mjs where) -split ' '
 [void][Desk]::SetCursorPos([int]$at[0], [int]$at[1])
 Start-Sleep 1
@@ -155,7 +161,8 @@ Shot '6-clicked-launchpad'
 Check 'a real click on the dock works' ((Ours $app.Id).Count -eq 4) "$((Ours $app.Id).Count) windows, clicked $at"
 [System.Windows.Forms.SendKeys]::SendWait('{ESC}')
 [void][Desk]::SetCursorPos(300, 300)
-Start-Sleep 1
+Start-Sleep 2
+Check 'the dock hides again' ((node tools/smoke.mjs away) -eq 'true')
 
 # Terminals opened from Orchard have to behave like any other. This variable is
 # set after Orchard started, the way an installer adds a new command to PATH.

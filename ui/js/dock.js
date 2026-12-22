@@ -281,6 +281,7 @@ addEventListener("pointermove", (e) => {
 });
 document.documentElement.addEventListener("pointerleave", leave);
 on("leave", leave);
+on("enter", (x) => away && enter(x));
 
 /* Clicking, and dragging to rearrange */
 function grab(e, id) {
