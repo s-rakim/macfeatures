@@ -162,9 +162,12 @@ Check 'the dock starts hidden' ((node tools/smoke.mjs away) -eq 'true')
 Start-Sleep 2
 Check 'the dock comes up at the bottom edge' ((node tools/smoke.mjs away) -eq 'false')
 Shot '6-dock-up'
-$at = (node tools/smoke.mjs where) -split ' '
-[void][Desk]::SetCursorPos([int]$at[0], [int]$at[1])
-Start-Sleep 1
+# Icons shift as they grow, so home in on it the way a hand would.
+foreach ($try in 1..5) {
+  $at = (node tools/smoke.mjs where) -split ' '
+  [void][Desk]::SetCursorPos([int]$at[0], [int]$at[1])
+  Start-Sleep -Milliseconds 700
+}
 [Desk]::Click()
 Start-Sleep 2
 Shot '6-clicked-launchpad'
